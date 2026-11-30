@@ -95,12 +95,34 @@ describe("multiagent RPC operators", () => {
   const tool = h.tools.get("multiagent");
   expect(tool.renderCall({ action: "start", name: "worker", agent: "scout" }, theme).text).toContain("worker (scout)");
   const result = { content: [{ type: "text", text: "Summary\nFull details" }] };
-  expect(tool.renderResult(result, { expanded: false }, theme).text).toBe("Summary");
+  expect(tool.renderResult(result, { expanded: false }, theme).text).toBe(`Summary (Ctrl+O to expand)`);
   expect(tool.renderResult(result, { expanded: true }, theme).children[0].text).toContain("Full details");
   const message = { content: "Operator worker completed.\n\nDetailed answer", details: { name: "worker", agent: "scout", status: "completed" } };
   const render = h.renderers.get("multiagent_completion");
   expect(render(message, { expanded: false, outputPad: 1 }, theme).children[0].text).toContain("worker (scout)");
   expect(render(message, { expanded: true, outputPad: 1 }, theme).children.at(-1).text).toBe("Detailed answer");
+ });
+ test("expands the sent assignment and the operator details behind Ctrl+O", () => {
+  const h = harness(); const theme = { fg: (_color: string, text: string) => text, bg: (_color: string, text: string) => text, bold: (text: string) => text };
+  const tool = h.tools.get("multiagent");
+  const args = { action: "send", name: "worker", agent: "scout", task: "Review src/a.ts\nand report the risky branches in detail." };
+  // Collapsed: one task line plus the hint; the full brief stays behind Ctrl+O.
+  const collapsed = tool.renderCall(args, theme).text;
+  expect(collapsed).toContain("multiagent send");
+  expect(collapsed).toContain("Review src/a.ts and report the risky branches in detail.");
+  expect(collapsed).toContain("Ctrl+O for the full assignment");
+  const shortArgs = { action: "send", name: "worker", agent: "scout", task: "Read the log." };
+  expect(tool.renderCall(shortArgs, theme).text).not.toContain("Ctrl+O");
+  const longArgs = { ...args, task: `${"x".repeat(200)}\nsecond line` };
+  expect(tool.renderCall(longArgs, theme).text).toContain("Ctrl+O for the full assignment");
+  const expanded = tool.renderCall(args, theme, { expanded: true });
+  expect(expanded.children[0].text).toContain("worker (scout)");
+  expect(expanded.children[1].text).toBe(args.task);
+  const result = { content: [{ type: "text", text: "worker: idle — Assignment complete" }], details: { operator: { name: "worker", agent: "scout", status: "idle", model: "provider/model", assignment: args.task } } };
+  expect(tool.renderResult(result, { expanded: false }, theme, { keyHint: () => "Ctrl+O to expand" }).text).toBe("worker: idle — Assignment complete (Ctrl+O to expand)");
+  const expandedResult = tool.renderResult(result, { expanded: true }, theme, { keyHint: () => "Ctrl+O to expand" });
+  expect(expandedResult.children[0].text).toContain("worker · scout · idle · provider/model");
+  expect(expandedResult.children[1].text).toContain("Assignment complete");
  });
  test("falls back across configured capability models on startup failure without replaying the assignment", async () => {
   configuredModels = [["provider", "primary"], ["provider", "backup"]]; failedStartupModels.add("provider/primary");

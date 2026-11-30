@@ -125,7 +125,7 @@ export default function(pi: any) {
   ctx.ui.setStatus(STATUS_KEY, theme ? theme.fg(running > 0 ? "accent" : "muted", icon) + " " + theme.fg("muted", label) : `${icon} ${label}`);
  }
  function deliverCompletion(op: Operator, status: string) {
-  pi.sendMessage({ customType: COMPLETE, content: `Operator ${op.name} (${op.agent}) ${status}.\n\n${status === "failed" ? op.lastActivity ?? op.lastOutput ?? "(no final text output)" : op.lastOutput ?? op.lastActivity ?? "(no final text output)"}`, display: true, details: { name: op.name, agent: op.agent, status, sessionFile: op.sessionFile, finishedAt: op.finishedAt } }, { deliverAs: "followUp", triggerTurn: true });
+  pi.sendMessage({ customType: COMPLETE, content: `Operator ${op.name} (${op.agent}) ${status}.\n\n${status === "failed" ? op.lastActivity ?? op.lastOutput ?? "(no final text output)" : op.lastOutput ?? op.lastActivity ?? "(no final text output)"}`, display: true, details: { name: op.name, agent: op.agent, status, sessionFile: op.sessionFile, finishedAt: op.finishedAt, assignment: op.assignment } }, { deliverAs: "followUp", triggerTurn: true });
  }
  function notifyCompletion(op: Operator, status: string) {
   const key = `${op.assignmentId ?? op.startedAt}:${status}`; if (notified.get(op) === key) return; notified.set(op, key);
@@ -257,10 +257,15 @@ export default function(pi: any) {
   catch (error) { const liveOp = live.get(op.name); if (liveOp?.operator === op) liveOp.busy = false; if (currentCtx && operators.get(op.name) === op && op.status === "running") { op.status = "failed"; op.lastActivity = String(error); op.finishedAt = Date.now(); record("status", op); notifyCompletion(op, "failed"); } throw error; }
   finally { assignmentReservations.delete(op.name); }
  }
+ /** Prefer the renderer's keybinding-aware hint; the imported helper can miss user overrides. */
+ function expandHint(context: any, label = "to expand"): string { const hint = context?.keyHint ?? keyHint; return hint("app.tools.expand", label); }
+ function oneLine(text: string): string { return text.replace(/\s+/g, " ").trim(); }
+ function operatorHeader(op: Operator) { return `${op.name} · ${op.agent} · ${op.status} · ${op.model ?? "model pending"}${op.modelFallback ? ` · ${op.modelFallback}` : ""}${op.lastActivity ? ` · ${op.lastActivity}` : ""}`; }
  function statusLine(op: Operator) { return `${op.name} · ${op.agent} · ${op.status} · ${op.model ?? "model pending"}${op.modelFallback ? ` · ${op.modelFallback}` : ""}${op.assignment ? ` · ${op.assignment.slice(0, 90)}` : ""}${op.lastActivity ? ` · ${op.lastActivity}` : ""}`; }
  function inspectText(op: Operator) { return [`${op.name} (${op.agent})`, `Status: ${op.status} · ${formatDuration(Date.now() - op.startedAt)}`, `Model: ${op.model ?? "not started"}${op.modelFallback ? ` · ${op.modelFallback}` : ""}`, `Assignment: ${op.assignment ?? "none"}`, `Activity: ${op.lastActivity ?? "none"}`, `Recent output: ${(op.lastOutput ?? "(none)").slice(-3000)}`, `Session activity:\n${transcript(op)}`, `Session: ${op.sessionFile}`, ...(op.priorSessionFiles?.length ? [`Prior sessions: ${op.priorSessionFiles.join(", ")}`] : [])].join("\n"); }
 
- pi.registerMessageRenderer(COMPLETE, (message: any, { expanded, outputPad }: any, theme: any) => {
+ pi.registerMessageRenderer(COMPLETE, (message: any, options: any, theme: any) => {
+  const { expanded, outputPad } = options ?? {};
   const details = message.details ?? {};
   const status = details.status ?? "completed";
   const color = status === "completed" ? "success" : status === "failed" ? "error" : "warning";
@@ -273,10 +278,11 @@ export default function(pi: any) {
   const body = separator >= 0 ? content.slice(separator + 2) : content;
   if (!expanded) {
    const preview = body.replace(/\s+/g, " ").trim();
-   box.addChild(new Text(header + theme.fg("dim", ` (${keyHint("app.tools.expand", "to expand")})`) + (preview ? `\n${theme.fg("customMessageText", preview.length > 180 ? `${preview.slice(0, 180)}…` : preview)}` : ""), 0, 0));
+   box.addChild(new Text(header + theme.fg("dim", ` (${expandHint(options, "to read the report")})`) + (preview ? `\n${theme.fg("customMessageText", preview.length > 180 ? `${preview.slice(0, 180)}…` : preview)}` : ""), 0, 0));
    return box;
   }
   box.addChild(new Text(header, 0, 0));
+  if (details.assignment) box.addChild(new Text(theme.fg("dim", `Assignment: ${oneLine(details.assignment).slice(0, 400)}`), 0, 0));
   box.addChild(new Spacer(1));
   box.addChild(new Markdown(body, 0, 0, getMarkdownTheme(), { color: (text: string) => theme.fg("customMessageText", text) }));
   return box;
@@ -302,17 +308,39 @@ export default function(pi: any) {
   else ctx.ui.notify(boundedReport(inspectText(selected)), "info");
  } });
  pi.registerTool({ name: "multiagent", label: "Multiagent", description: ["Manage persistent Pi operators: long-lived pi processes, each with its own session, that keep their context between assignments.", "Actions: start (name, agent, task), send, list, inspect, stop, restart, delete.", "Use it when one teammate should handle several rounds of work and accumulated context is the point. For a single delegated job use subagent, or background_subagent when you want one result back while you keep working.", "start and send return immediately; the completion message wakes you when the operator finishes, so do not poll." + agentHint].join(" "), promptSnippet: "Run persistent operators that keep their context across assignments", promptGuidelines: ["Use multiagent when work needs a persistent teammate across several turns, because the same operator keeps its session and does not need re-briefing. Use subagent for one-shot delegation and background_subagent for one job whose single result you want back while you keep working.", "Use multiagent with action 'start' (name, agent, task) to launch an operator, 'send' for its next assignment, 'stop' when its work is done or off track, and 'restart' only when its accumulated context is hurting. One operator accepts one assignment at a time; send is rejected while it runs. Use 'delete' to stop an operator and drop it from the planner branch; its session transcript file stays on disk.", "Write a self-contained brief for multiagent: operators do not see this conversation, so include the goal, file paths, constraints, and exactly what to report back.", "multiagent start and send return immediately and a completion message wakes you. Do not poll list or inspect while an operator works; do useful work or end the turn."], parameters: Params,
-  renderCall(args: any, theme: any) {
+  renderCall(args: any, theme: any, context?: any) {
    const target = args.name ? ` · ${args.name}${args.agent ? ` (${args.agent})` : ""}` : "";
-   return new Text(theme.fg("toolTitle", theme.bold(`multiagent ${args.action ?? ""}`)) + theme.fg("muted", target), 0, 0);
+   const header = theme.fg("toolTitle", theme.bold(`multiagent ${args.action ?? ""}`)) + theme.fg("muted", target);
+   const task = typeof args.task === "string" ? args.task.trim() : "";
+   if (!task) return new Text(header, 0, 0);
+   // The assignment is the useful detail here: show its first line collapsed and
+   // the whole brief behind Ctrl+O, so the planner can audit what it sent.
+   if (context?.expanded) {
+    const view = new Container();
+    view.addChild(new Text(header, 0, 0));
+    view.addChild(new Markdown(task, 0, 0, getMarkdownTheme(), { color: (text: string) => theme.fg("customMessageText", text) }));
+    if (args.cwd) view.addChild(new Text(theme.fg("dim", `cwd: ${args.cwd}`), 0, 0));
+    return view;
+   }
+   const flat = oneLine(task);
+   const preview = flat.length > 120 ? `${flat.slice(0, 119)}…` : flat;
+   const more = flat.length > preview.length || task !== flat;
+   const hint = more ? theme.fg("dim", ` (${expandHint(context, "for the full assignment")})`) : "";
+   return new Text(`${header}\n${theme.fg("muted", preview)}${hint}`, 0, 0);
   },
-  renderResult(result: any, { expanded }: any, theme: any) {
+  renderResult(result: any, options: any, theme: any, context?: any) {
+   const { expanded } = options ?? {};
+   const details = result.details ?? {};
    const text = (result.content ?? []).filter((part: any) => part.type === "text").map((part: any) => part.text).join("\n");
+   const multiLine = text.includes("\n") || !!details.transcript || !!details.operator;
    if (!expanded) {
     const firstLine = text.split("\n")[0] || (result.isError ? "Failed" : "Done");
-    return new Text(theme.fg(result.isError ? "error" : "muted", firstLine), 0, 0);
+    const hint = multiLine ? theme.fg("dim", ` (${expandHint(context)})`) : "";
+    return new Text(theme.fg(result.isError ? "error" : "muted", firstLine) + hint, 0, 0);
    }
    const container = new Container();
+   const op = details.operator;
+   if (op?.name) container.addChild(new Text(theme.fg("muted", operatorHeader(op)), 0, 0));
    container.addChild(new Markdown(text || "(No output.)", 0, 0, getMarkdownTheme()));
    return container;
   },
