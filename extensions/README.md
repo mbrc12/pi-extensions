@@ -29,7 +29,7 @@ symlink to this folder.
 | `agents/multiagent` | `multiagent` manages persistent named operators |
 | `agents/tmux-session` | `/tmux-session [on\|off\|status\|attach]` opens a per-session tmux workspace with one live pane per subagent and operator; off by default, and the session that opens it closes it on shutdown |
 | `models/codex-account-alias` | Adds `openai-codex-2` as a second Codex OAuth account |
-| `models/fast` | `/fast` toggles OpenAI priority processing for the session |
+| `models/fast` | `/fast` cycles the OpenAI service tier: off, fast (priority), ultrafast (only served for `gpt-6.2-sol`, other models fall back to priority) |
 | `models/profile` | `/profile` limits usable models to a named allow-list |
 | `models/provider-status` | Adds Codex and opencode-go usage limits to the statusline |
 | `models/tool-summary` | One muted `Tool: <summary>` line after each tool turn |

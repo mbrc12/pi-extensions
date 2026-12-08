@@ -29,6 +29,7 @@ description: Use Colima for local Docker work on this Mac. Use when setting up p
 
 - Run `docker --context colima-dev ps` to list running containers. Use `image ls` to list images and `system df` to see Docker storage use.
 - Docker manages images and volumes for all projects on the shared VM disk under `~/.colima/`. The files in `~/dev/docker/` are recipes and scripts. Do not edit or remove the disk directly.
+- After removing many images, the VM disk file keeps its size on macOS. Run `colima ssh dev -- sudo fstrim -av` to release the freed blocks to the host. A 29 GB disk file dropped to 255 MB when measured.
 - Get user approval before pruning or removing images or volumes. Remove only the intended project's resources. Removing the shared profile with its data affects every project, not just Rocq.
 
 ## Rocq example
