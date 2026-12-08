@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import * as path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { defineTool, getAgentDir, keyHint } from "@earendil-works/pi-coding-agent";
 import { StringEnum } from "@earendil-works/pi-ai";
@@ -93,6 +94,13 @@ async function executeQuery(params: ConsultParams, ctx: any): Promise<{ text: st
     if (listing.warnings.length || listing.truncated) {
       result.header += ` | ${listing.warnings.length} unavailable roots${listing.truncated ? " | file walk cap reached" : ""}`;
     }
+  } else if (params.action === "list_sessions" && params.folder) {
+    const folder = canonicalPath(path.resolve(ctx.cwd ?? process.cwd(), params.folder));
+    sessions = listing.items.filter((item) => item.cwd && canonicalPath(item.cwd) === folder
+      && (params.includeCurrent || (item.path !== current.file && item.id !== current.id)));
+    sessions.sort((a, b) => b.mtimeMs - a.mtimeMs || a.path.localeCompare(b.path));
+    const body = sessions.map((item, index) => `${index + 1}. ${item.id ?? "?"} | ${JSON.stringify(item.name ?? item.preview ?? "(unnamed)")} | ${item.cwd ?? "?"} | ${item.path}`).join("\n");
+    result = { body, header: `CONSULT LIST | ${sessions.length} sessions | folder=${folder}${listing.truncated ? " | file walk cap reached" : ""}`, fingerprints: sessions.map(recordFingerprint), metadata: sessions };
   } else {
     const target = resolveTarget(listing.items, params);
     assertNotCurrent(target, current);
@@ -149,9 +157,11 @@ export function createConsultTool(pi: ExtensionAPI) {
     label: "Consult sessions",
     description: "Read Pi session history. Default: search, list, or summarize other sessions on disk. With self=true: search or list this session's active branch, including entries hidden by compaction. Results are truncated and paged: read page 1, then repeat with a higher page. Tool calls and results stay out unless include_tool_calls is true.",
     parameters: Type.Object({
-      action: StringEnum(["search", "list", "summary"] as const, { description: "Choose search, list, or summary." }),
+      action: StringEnum(["search", "list", "list_sessions", "summary"] as const, { description: "Choose search, list session entries, list session files, or summary." }),
       session_id: Type.Optional(Type.String({ description: "Exact session ID to read." })),
       path: Type.Optional(Type.String({ description: "Exact session JSONL path to read." })),
+      folder: Type.Optional(Type.String({ description: "List sessions whose working directory is this folder (action=list_sessions)." })),
+      include_current: Type.Optional(Type.Boolean({ description: "Include the current session in action=list_sessions results (default false)." })),
       name: Type.Optional(Type.String({ description: "Session name or search-name filter." })),
       query: Type.Optional(Type.String({ description: "Whitespace-separated literal search terms." })),
       days: Type.Optional(Type.Integer({ minimum: 1, maximum: 3650, description: "Search within this many days." })),

@@ -2,9 +2,9 @@ import * as fs from "node:fs";
 import { createHash } from "node:crypto";
 import { canonicalPath, CONSULT_SCAN_LIMITS, scanKeywords, streamEntries, type FileFingerprint, type SearchMatch, type SessionMetadata } from "./sessions.ts";
 
-export type ConsultAction = "search" | "list" | "summary";
+export type ConsultAction = "search" | "list" | "list_sessions" | "summary";
 export interface ConsultParams {
-  action: ConsultAction; sessionId?: string; path?: string; name?: string; query?: string;
+  action: ConsultAction; sessionId?: string; path?: string; folder?: string; includeCurrent?: boolean; name?: string; query?: string;
   days?: number; from?: string; to?: string; cwd?: string; cwdPrefix?: boolean;
   status?: "active" | "idle" | "archived" | "any"; sort?: "relevance" | "recent" | "oldest";
   role?: string[]; userOnly?: boolean; includeToolCalls?: boolean; page?: number;
@@ -42,7 +42,7 @@ export function resolveTarget(metadata: SessionMetadata[], target: { sessionId?:
 
 /** The model-facing schema uses snake_case; internals and stored queries stay camelCase. */
 const PARAM_ALIASES: Record<string, string> = {
-  session_id: "sessionId", cwd_prefix: "cwdPrefix", user_only: "userOnly",
+  session_id: "sessionId", cwd_prefix: "cwdPrefix", user_only: "userOnly", include_current: "includeCurrent",
   include_tool_calls: "includeToolCalls", page_chars: "pageChars", entry_id: "entryId",
 };
 const PARAM_LABELS: Record<string, string> = Object.fromEntries(
@@ -53,9 +53,9 @@ export function normalizeParams(input: Record<string, unknown>): ConsultParams {
   const p: any = {};
   for (const [key, value] of Object.entries(input)) p[PARAM_ALIASES[key] ?? key] = value;
   const supplied = new Set(Object.keys(p));
-  const allowed = new Set(["action", "sessionId", "path", "name", "query", "days", "from", "to", "cwd", "cwdPrefix", "status", "sort", "role", "userOnly", "includeToolCalls", "page", "pageChars", "last", "instruction", "self", "entryId"]);
+  const allowed = new Set(["action", "sessionId", "path", "folder", "includeCurrent", "name", "query", "days", "from", "to", "cwd", "cwdPrefix", "status", "sort", "role", "userOnly", "includeToolCalls", "page", "pageChars", "last", "instruction", "self", "entryId"]);
   for (const key of Object.keys(p)) if (!allowed.has(key)) throw error("INVALID_ARGUMENT", `Unknown parameter ${key}. Remove it and retry.`);
-  if (!["search", "list", "summary"].includes(p.action)) throw error("INVALID_ARGUMENT", "Choose search, list, or summary as action.");
+  if (!["search", "list", "list_sessions", "summary"].includes(p.action)) throw error("INVALID_ARGUMENT", "Choose search, list, list_sessions, or summary as action.");
   if (p.query !== undefined && (typeof p.query !== "string" || p.query.length > 200)) throw error("INVALID_ARGUMENT", "Use a search query of at most 200 characters.");
   if (p.instruction !== undefined && (typeof p.instruction !== "string" || p.instruction.length > 500)) throw error("INVALID_ARGUMENT", "Keep the summary instruction within 500 characters.");
   if (p.page !== undefined && (!Number.isSafeInteger(p.page) || p.page < 1)) throw error("INVALID_PAGE", "Use a positive integer page number.");
@@ -74,13 +74,19 @@ export function normalizeParams(input: Record<string, unknown>): ConsultParams {
   if (p.entryId !== undefined && (typeof p.entryId !== "string" || !p.entryId.trim())) throw error("INVALID_ARGUMENT", "Use a non-empty entry_id from a list result.");
   if (p.entryId !== undefined && p.action !== "list") throw error("INVALID_ARGUMENT", "entry_id applies to action=list.");
   if (p.self === true) {
-    const foreign = ["sessionId", "path", "name", "from", "to", "cwd", "cwdPrefix", "status", "sort", "days"]
+    const foreign = ["sessionId", "path", "folder", "name", "from", "to", "cwd", "cwdPrefix", "status", "sort", "days"]
       .filter((key) => supplied.has(key)).map((key) => PARAM_LABELS[key] ?? key);
     if (foreign.length > 0) throw error("INVALID_ARGUMENT", `self mode reads the current session; drop ${foreign.join(", ")}.`);
     if (p.action === "summary") throw error("INVALID_ARGUMENT", "self mode supports search and list; the current session is already in context.");
     if (p.action === "search" && !p.query?.trim()) throw error("INVALID_ARGUMENT", "self mode needs a query for action=search.");
   }
   if (p.action === "search" && p.self !== true && !p.query?.trim() && !p.name && !p.cwd && !p.from && !p.to) throw error("INVALID_ARGUMENT", "Add a query or at least one search filter.");
+  if (p.folder !== undefined && (typeof p.folder !== "string" || !p.folder.trim())) throw error("INVALID_ARGUMENT", "Provide a non-empty folder path.");
+  if (p.folder && p.action !== "list_sessions") throw error("INVALID_ARGUMENT", "folder applies only to action=list_sessions.");
+  if (p.action === "list_sessions" && !p.folder) throw error("MISSING_TARGET", "Provide folder for action=list_sessions.");
+  if (p.includeCurrent !== undefined && typeof p.includeCurrent !== "boolean") throw error("INVALID_ARGUMENT", "include_current must be true or false.");
+  if (p.includeCurrent && p.action !== "list_sessions") throw error("INVALID_ARGUMENT", "include_current applies only to action=list_sessions.");
+  p.includeCurrent ??= false;
   if ((p.action === "list" || p.action === "summary") && p.self !== true && !p.sessionId && !p.path && !p.name) throw error("MISSING_TARGET", "Provide session_id, path, or a unique name.");
   return p as ConsultParams;
 }

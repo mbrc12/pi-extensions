@@ -1,7 +1,7 @@
 {
   "pi": {
     "extensions": [
-      "./cleanup.ts",
+      "./delete.ts",
       "./exit-alias.ts",
       "./btw.ts",
       "./notify-on-idle.ts",
