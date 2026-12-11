@@ -33,6 +33,13 @@ import {
 	visibleWidth,
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
+import {
+	COLLAPSE_KEY,
+	collapsedRow,
+	hitsToggle,
+	isCollapseKey,
+	withToggleMarker,
+} from "../shared/dialog-collapse.ts";
 import { Type } from "typebox";
 
 // ---------------------------------------------------------------------------
@@ -213,7 +220,9 @@ export function askViaUI(
 		const customOptions: DisplayOption[] = []; // user-added in multiple mode
 		let cursor = 0; // highlighted row across options + submit row (multiple)
 		let editMode = false; // typing a custom answer
+		let collapsed = false; // one row: the question shrunk to a title bar
 		let cachedLines: string[] | undefined;
+		let cachedWidth = 0;
 
 		const editorTheme: EditorTheme = {
 			borderColor: (s: string) => theme.fg("accent", s),
@@ -267,6 +276,12 @@ export function askViaUI(
 			tui.requestRender();
 		}
 
+		/** The question flattened to one line, for the collapsed title bar. */
+		function questionSummary(): string {
+			const flat = flattenMarkdown(question);
+			return flat || "(question)";
+		}
+
 		function finish(cancelled: boolean, answers: string[], gotCustom: boolean) {
 			done({ answers, cancelled, got_custom: gotCustom });
 		}
@@ -304,6 +319,17 @@ export function askViaUI(
 
 		// --- Input handling ---
 		function handleInput(data: string) {
+			if (isCollapseKey(data)) {
+				// A half-typed custom answer survives collapsing: hiding the editor
+				// must not discard what the user already wrote.
+				collapsed = !collapsed;
+				refresh();
+				return;
+			}
+			// A collapsed dialog shows neither the question nor the options, so it
+			// accepts no answer: only the toggle that brings it back.
+			if (collapsed) return;
+
 			if (editMode) {
 				if (matchesKey(data, Key.escape)) {
 					editMode = false;
@@ -426,13 +452,27 @@ export function askViaUI(
 		}
 
 		function render(width: number): string[] {
-			if (cachedLines) return cachedLines;
+			// Keyed by width: a resize must re-wrap, and the collapsed row is
+			// truncated to the width it was built for.
+			if (cachedLines && cachedWidth === width) return cachedLines;
 
 			const lines: string[] = [];
 			const w = Math.max(1, width);
+			cachedWidth = width;
 			const opts = currentOptions();
 
-			lines.push(theme.fg("accent", "─".repeat(w)));
+			if (collapsed) {
+				const tag =
+					mode === "single" ? "one choice" : mode === "multiple" ? "multiple choice" : "free text";
+				// A hidden editor keeps its text, so say so instead of looking empty.
+				const typed = editMode || (mode === "text" && editor.getText().trim() !== "");
+				const typing = typed ? theme.fg("warning", " ✎ draft kept") : "";
+				const summary = `${theme.fg("accent", questionSummary())} ${theme.fg("dim", `[ ${tag} ]`)}${typing}`;
+				cachedLines = [collapsedRow(summary, w, theme)];
+				return cachedLines;
+			}
+
+			lines.push(withToggleMarker(theme.fg("accent", "─".repeat(w)), theme));
 			// Mode tag
 			const tag =
 				mode === "single"
@@ -448,7 +488,7 @@ export function askViaUI(
 			if (mode === "text") {
 				for (const line of editor.render(Math.max(1, w - 2))) lines.push(` ${line}`);
 				lines.push("");
-				addWithPrefix(lines, " ", theme.fg("dim", "Enter to submit • Esc to cancel"), w);
+				addWithPrefix(lines, " ", theme.fg("dim", `Enter to submit • Esc to cancel • ${COLLAPSE_KEY} minimize`), w);
 				lines.push(theme.fg("accent", "─".repeat(w)));
 				cachedLines = lines;
 				return lines;
@@ -497,8 +537,8 @@ export function askViaUI(
 			} else {
 				const help =
 					mode === "single"
-						? "↑↓ navigate • Enter select • Esc cancel"
-						: "↑↓ navigate • Space/Enter toggle • Esc cancel";
+						? `↑↓ navigate • Enter select • Esc cancel • ${COLLAPSE_KEY} minimize`
+						: `↑↓ navigate • Space/Enter toggle • Esc cancel • ${COLLAPSE_KEY} minimize`;
 				addWithPrefix(lines, " ", theme.fg("dim", help), w);
 			}
 			lines.push(theme.fg("accent", "─".repeat(w)));
@@ -517,6 +557,12 @@ export function askViaUI(
 				questionMd.invalidate();
 			},
 			handleInput,
+			handleMouse: (event: any) => {
+				if (!hitsToggle(event, collapsed)) return undefined;
+				collapsed = !collapsed;
+				refresh();
+				return { handled: true };
+			},
 		};
 	});
 }

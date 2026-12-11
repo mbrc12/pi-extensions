@@ -15,11 +15,11 @@ symlink to this folder.
 | `tui/statusline` | Replaces the footer with cwd, tokens, speed, model, cost, and limits |
 | `tui/thinking-tail` | Shows only the last 5 displayed lines of long thinking blocks |
 | `tui/vscode-theme` | Switches theme inside a VS Code terminal without touching global settings |
-| `tools/ask-question` | `ask_question` dialog: single-choice, multi-choice, or free text |
+| `tools/ask-question` | `ask_question` dialog: single-choice, multi-choice, or free text. `alt+m` (or the `[-]` marker) collapses it to one row |
 | `tools/deslop` | `deslop` rewrites text or a file into readable prose: measures it against a 43-rule pack, rewrites only the failing sections, keeps every fact and link, re-measures, and keeps the better version. Also `/deslop` for the last answer |
 | `tools/consult` | `consult`: search, list, and summarize other Pi sessions, or this session's branch with `self: true` |
 | `tools/export-md` | `/export-md` writes the session branch as a Markdown transcript |
-| `tools/permissions` | Classifies and approves tool calls (`allow`, `classify`, `ask`) |
+| `tools/permissions` | Classifies and approves tool calls (`allow`, `classify`, `ask`). The approval dialog collapses to one row with `alt+m` |
 | `tools/py-explore` | `py_explore` runs read-only Python, gated by deny-list and LLM check, killed at the required timeout and memory limits |
 | `tools/self_compact` | `self_compact` lets the model compact at a boundary it chooses, with a note |
 | `tools/task-backgrounder` | `task_start`/`status`/`stop`/`clear` run commands in detached tmux |
@@ -38,7 +38,7 @@ symlink to this folder.
 | `session/exit-alias` | `/exit` alias for `/quit` |
 | `session/notify-on-idle` | Desktop notification when your prompt settles, and when a prompt waits on you. Children stay silent via `PI_NOTIFY=off` |
 | `session/rename` | `/rename [hint]` proposes session names from broadest to narrowest and asks you to pick one |
-| `shared/` | Imported helpers: model config, fast-mode, notification gate |
+| `shared/` | Imported helpers: model config, fast-mode, notification gate, dialog collapse |
 | `model-config.json` | Model fallback lists and profiles used by the extensions above |
 
 ## Disabled

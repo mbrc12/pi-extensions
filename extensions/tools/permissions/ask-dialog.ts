@@ -7,6 +7,7 @@
  * the same key used to expand/collapse tool output — before answering.
  *
  * Controls:
+ *   alt+m                  collapse to one line / expand again (or click the marker)
  *   ctrl+o                 expand/collapse the full content
  *   ↑↓                     choose Allow/Deny (scroll when content overflows)
  *   PgUp / PgDn            scroll long content by a page
@@ -23,6 +24,13 @@ import {
   visibleWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
+import {
+  COLLAPSE_KEY,
+  collapsedRow,
+  hitsToggle,
+  isCollapseKey,
+  withToggleMarker,
+} from "../../shared/dialog-collapse.ts";
 
 /** Background colors accepted by theme.bg() in the TUI. */
 export type DialogBackground =
@@ -76,6 +84,7 @@ export async function showAskDialog(
   const result = await ctx.ui.custom<boolean | null>(
     (tui: any, theme: any, keybindings: any, done: (v: boolean | null) => void) => {
       let expanded = false; // false = preview, true = full content
+      let collapsed = false; // true = one row, the dialog shrunk to a title bar
       let selected = 0; // 0 = allow, 1 = deny
       let scroll = 0;
       let cachedWidth = 0;
@@ -100,6 +109,15 @@ export async function showAskDialog(
       }
 
       function handleInput(data: string): void {
+        if (isCollapseKey(data)) {
+          collapsed = !collapsed;
+          refresh();
+          return;
+        }
+        // A collapsed dialog shows no question and no options, so it accepts no
+        // answer: only the toggle that brings it back.
+        if (collapsed) return;
+
         if (isExpandKey(data)) {
           expanded = !expanded;
           scroll = 0;
@@ -162,6 +180,14 @@ export async function showAskDialog(
         const w = Math.max(1, width);
         const lines: string[] = [];
 
+        if (collapsed) {
+          const summary = options.subtitle
+            ? `${theme.fg("text", theme.bold(options.header))}  ${theme.fg("dim", options.subtitle)}`
+            : theme.fg("text", theme.bold(options.header));
+          cachedLines = fillBackground([collapsedRow(summary, w, theme)], w);
+          return cachedLines;
+        }
+
         const wrapped = wrappedLines(w);
         const overflows = wrapped.length > MAX_CONTENT_LINES;
         const maxScroll = Math.max(0, wrapped.length - MAX_CONTENT_LINES);
@@ -169,7 +195,7 @@ export async function showAskDialog(
         const shown = wrapped.slice(scroll, scroll + MAX_CONTENT_LINES);
 
         // Top border + vertical padding.
-        lines.push(theme.fg("accent", "─".repeat(w)));
+        lines.push(withToggleMarker(theme.fg("accent", "─".repeat(w)), theme));
         lines.push("");
 
         // Header row with a preview/full tag.
@@ -205,25 +231,31 @@ export async function showAskDialog(
         if (overflows) parts.push("↑↓/PgUp/PgDn scroll");
         else parts.push("↑↓ choose");
         if (options.truncated) parts.push(`${expandKeyName()} expand`);
-        parts.push("Enter allow", "Esc deny");
+        parts.push("Enter allow", "Esc deny", `${COLLAPSE_KEY} minimize`);
         lines.push(`  ${theme.fg("dim", parts.join(" • "))}`);
         lines.push("");
 
         // Bottom border.
         lines.push(theme.fg("accent", "─".repeat(w)));
 
-        // Truncate every line to the terminal width, then fill the whole box
-        // with the dialog background (padded to full width) so it stands out
-        // from the transcript. Truncation matters for un-wrappable lines such
-        // as the subtitle (a long file path); without it the renderer throws
-        // because a line exceeds the terminal width.
+        cachedLines = fillBackground(lines, w);
+        return cachedLines;
+      }
+
+      /**
+       * Truncate every line to the terminal width, then fill the whole box with
+       * the dialog background (padded to full width) so it stands out from the
+       * transcript. Truncation matters for un-wrappable lines such as the
+       * subtitle (a long file path); without it the renderer throws because a
+       * line exceeds the terminal width.
+       */
+      function fillBackground(lines: string[], w: number): string[] {
         const bgFn = (s: string) => theme.bg(options.background, s);
-        cachedLines = lines.map((line) => {
+        return lines.map((line) => {
           const fitted = truncateToWidth(line, w);
           const pad = Math.max(0, w - visibleWidth(fitted));
           return bgFn(fitted + " ".repeat(pad));
         });
-        return cachedLines;
       }
 
       return {
@@ -232,6 +264,12 @@ export async function showAskDialog(
           cachedLines = undefined;
         },
         handleInput,
+        handleMouse: (event: any) => {
+          if (!hitsToggle(event, collapsed)) return undefined;
+          collapsed = !collapsed;
+          refresh();
+          return { handled: true };
+        },
       };
     },
   );
