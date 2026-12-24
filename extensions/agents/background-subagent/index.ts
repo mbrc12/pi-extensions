@@ -266,7 +266,7 @@ export default function backgroundSubagent(pi: ExtensionAPI): void {
 				+ theme.fg("muted", ` · ${state}${duration}${cost}`);
 			const box = new Box(outputPad, 1, (text) => theme.bg("customMessageBg", text));
 			if (!expanded) {
-				box.addChild(new Text(header + theme.fg("dim", ` (${keyHint("app.tools.expand", "to expand")})`), 0, 0));
+				box.addChild(new Text(header + theme.fg("dim", ` (click or ${keyHint("app.tools.expand", "to expand")})`), 0, 0));
 				return box;
 			}
 			box.addChild(new Text(header, 0, 0));

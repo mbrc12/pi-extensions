@@ -7,8 +7,9 @@
  * the conversation and bring the dialog back with the mouse (`alt+m` works in
  * regular mode, where pi never sees pointer input).
  *
- * Collapsed dialogs swallow every key except the toggle: an Enter that answers
- * a question the reader cannot see is worse than a key that does nothing.
+ * Collapsed dialogs ignore answer keys: an Enter that answers a question the
+ * reader cannot see is worse than a key that does nothing. Escape may still
+ * cancel where the dialog supports it, and the toggle always works.
  */
 
 import type { TuiMouseEvent } from "@earendil-works/pi-tui";

@@ -246,7 +246,7 @@ export default function (pi: ExtensionAPI) {
 			const flat = body.replace(/\s+/g, " ").trim();
 			const clipped = flat.length > 240;
 			const preview = clipped ? `${flat.slice(0, 239)}…` : flat;
-			box.addChild(new Text(`${headingLine}\n${preview}${clipped ? theme.fg("dim", " (Ctrl+O to expand)") : ""}`, 1, 0));
+			box.addChild(new Text(`${headingLine}\n${preview}${clipped ? theme.fg("dim", " (click or Ctrl+O to expand)") : ""}`, 1, 0));
 			return box;
 		}
 		box.addChild(new Text(`${headingLine}\n${body}`, 1, 0));

@@ -7,7 +7,8 @@ symlink to this folder.
 |---|---|
 | `tui/banner` | Replaces the startup header and resource listing with two compact lines |
 | `tui/code-block-box` | Draws fenced assistant code in a single-line Unicode box |
-| `tui/codemode-compact` | Collapses codemode calls to one line each; `Ctrl+O` expands |
+| `tui/codemode-compact` | Collapses codemode calls to one line each; click or `Ctrl+O` expands |
+| `tui/click-toggle` | Adds click expand/collapse to custom messages and bash execution output |
 | `tui/image-links` | Adds a clickable link for images a tool returns (tmux drops inline images) |
 | `tui/minimal-tools` | Compact rendering for built-in tools: truncated commands, bare paths |
 | `tui/odin-highlight` | Adds Odin syntax highlighting for `odin` fenced blocks |

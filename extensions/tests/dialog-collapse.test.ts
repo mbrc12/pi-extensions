@@ -193,6 +193,14 @@ describe("ask_question dialog collapse", () => {
 		expect(settled()).toEqual({ answers: ["Postgres"], cancelled: false, got_custom: false });
 	});
 
+	test("Esc cancels even while the dialog is collapsed", async () => {
+		const { component, settled } = await open();
+		component.handleInput("\x1bm");
+		expect(lines(component, 100)).toHaveLength(1);
+		component.handleInput("\x1b");
+		expect(settled()).toEqual({ answers: [], cancelled: true, got_custom: false });
+	});
+
 	test("a half-typed custom answer survives collapsing", async () => {
 		const { component } = await open();
 		// "Type something..." is the last row; Enter opens its editor.

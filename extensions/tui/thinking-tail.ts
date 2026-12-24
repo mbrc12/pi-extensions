@@ -4,13 +4,13 @@
  * Shows the final five non-empty *displayed* lines of each thinking run in
  * Pi's native italic thinking style on a background taken from the active
  * theme: the custom-message panel inside the editor's integrated terminal, and
- * the pending-tool panel everywhere else. The collapsed tail uses the theme's
- * main text colour for contrast; the expanded block keeps Pi's native muted
- * thinking colour. Lines are counted after word wrapping, so one long paragraph
- * cannot fill the whole fold, and the fold is rebuilt when the terminal width
- * changes. Ctrl+O expands the full thinking; Ctrl+O again returns to the tail.
- * The tail updates as thinking streams and is applied to restored historical
- * messages too.
+ * the pending-tool panel everywhere else. Both the collapsed tail and the
+ * expanded block use Pi's muted thinking colour (the theme's gray) on that
+ * panel. Lines are counted after word wrapping, so one long paragraph cannot
+ * fill the whole fold, and the fold is rebuilt when the terminal width
+ * changes. Ctrl+O expands every fold and tool card; clicking a thinking fold
+ * toggles only that message. The tail updates as thinking streams and is
+ * applied to restored historical messages too.
  */
 
 import {
@@ -54,6 +54,19 @@ type ThinkingMarkdownLike = {
   invalidate?: () => void;
 };
 
+type ThinkingMouseRegion = {
+  child?: unknown;
+  onMouse?: (event: { type?: string; button?: string }) => unknown;
+};
+
+type MouseEventLike = {
+  type?: string;
+  button?: string;
+  y?: number;
+  width?: number;
+  height?: number;
+};
+
 /**
  * Editors set TERM_PROGRAM=vscode in their integrated terminal (VS Code, VSCodium
  * and forks); vscode-theme.ts keys its theme switch off the same variable.
@@ -72,33 +85,39 @@ function thinkingBackground(text: string): string {
   return uiRef ? uiRef.theme.bg(THINKING_BACKGROUND_TOKEN, text) : text;
 }
 
-/** Main text colour for the collapsed tail, which sits on a panel background. */
+/** Pi's native muted thinking colour, used in both fold states. */
 function thinkingText(text: string): string {
-  return uiRef ? uiRef.theme.fg("text", text) : text;
+  return uiRef ? uiRef.theme.fg("thinkingText", text) : text;
 }
 
-/** Native thinking text colour, restored when Ctrl+O expands the block. */
-const originalThinkingColors = new WeakMap<object, unknown>();
-
 /** Add a full-width themed background and readable text to the thinking Markdown. */
-function applyThinkingStyle(component: ComponentLike): void {
+function applyThinkingStyle(component: ComponentLike, onToggle: () => void): void {
   for (const child of component.contentContainer?.children ?? []) {
     // Pi wraps the thinking Markdown in a MouseRegion; look through it.
-    const inner = (child as { child?: unknown }).child ?? child;
+    const region = child as ThinkingMouseRegion;
+    const inner = region.child ?? child;
     const markdown = inner as ThinkingMarkdownLike;
     const style = markdown.defaultTextStyle;
-    // Native thinking Markdown is the only assistant child with both styles.
-    if (!style?.italic || !style.color) continue;
-    style.bgColor = thinkingBackground;
-    if (currentExpanded) {
-      const original = originalThinkingColors.get(markdown);
-      if (original !== undefined) style.color = original;
-    } else {
-      if (!originalThinkingColors.has(markdown)) {
-        originalThinkingColors.set(markdown, style.color);
-      }
-      style.color = thinkingText;
+    // Native thinking Markdown is the only assistant child with the italic
+    // style; hidden labels and regular text have none.
+    if (!style?.italic) continue;
+
+    // Pi's own click handler toggles its per-run hidden override, which only
+    // hides the fold behind a label. Clicking this fold should expand/collapse
+    // it the same way Ctrl+O does. Install this before the colour check so a
+    // theme without an explicit thinking colour still gets the click toggle.
+    if (typeof region.onMouse === "function") {
+      region.onMouse = (event) => {
+        if (event.type !== "click" || event.button !== "left") return undefined;
+        onToggle();
+        return { handled: true };
+      };
     }
+
+    if (!style.color) continue;
+    style.bgColor = thinkingBackground;
+    // Keep the native gray thinking colour in both states.
+    style.color = thinkingText;
     markdown.invalidate?.();
   }
 }
@@ -106,12 +125,15 @@ function applyThinkingStyle(component: ComponentLike): void {
 // Minimal slice of ExtensionUIContext needed for theming the fold.
 type StatusUI = {
   getToolsExpanded(): boolean;
+  setToolsExpanded(expanded: boolean): void;
   readonly theme: Theme;
 };
 
-// Raw messages are per component; expansion is global because Ctrl+O toggles
-// every expandable transcript child and new streaming components must inherit it.
+// Raw messages are per component. Ctrl+O sets the global default and calls
+// setExpanded() on every transcript child; a click stores a per-component
+// override so one thinking fold can open without expanding unrelated output.
 const rawMessages = new WeakMap<object, AssistantMessageLike>();
+const expandedOverrides = new WeakMap<object, boolean>();
 // Width the component was last rendered at, and the width its current children
 // were folded for. A mismatch means the fold is stale, e.g. after a resize.
 const lastRenderWidth = new WeakMap<object, number>();
@@ -121,9 +143,13 @@ const foldedWidth = new WeakMap<object, number | undefined>();
 // prototype-level overrides (which have no ctx) can still theme the fold. One
 // extension instance serves all sessions in a process.
 let uiRef: StatusUI | undefined;
-// Most recently applied expand state, for use during streaming updates that
-// do not pass through setExpanded().
+// Global expand state, for new components and streaming updates that do not
+// pass through setExpanded().
 let currentExpanded = false;
+
+function isExpanded(component: ComponentLike): boolean {
+  return expandedOverrides.get(component) ?? currentExpanded;
+}
 
 /**
  * Tail by newlines only. Used before the first render supplies a width, when
@@ -198,6 +224,33 @@ export default function (pi: ExtensionAPI) {
   ) => void;
   const hadOwnSetExpanded = Object.hasOwn(proto, "setExpanded");
   const originalSetExpanded = proto.setExpanded;
+  const hadOwnHandleMouse = Object.hasOwn(proto, "handleMouse");
+  const originalHandleMouse = proto.handleMouse as
+    | ((this: ComponentLike, event: MouseEventLike) => unknown)
+    | undefined;
+  /** True when a click lands on a thinking run in this assistant message. */
+  function hitsThinking(component: ComponentLike, event: MouseEventLike): boolean {
+    if (event.type !== "click" || event.button !== "left") return false;
+    const width = event.width ?? lastRenderWidth.get(component) ?? 80;
+    const y = event.y;
+    let top = 0;
+    for (const child of component.contentContainer?.children ?? []) {
+      const region = child as ThinkingMouseRegion;
+      const inner = region.child ?? child;
+      const style = (inner as ThinkingMarkdownLike).defaultTextStyle;
+      const renderer = child as { render?: (w: number) => string[] };
+      const height = typeof renderer.render === "function" ? renderer.render(width).length : 0;
+      if (y !== undefined && y >= top && y < top + height) return Boolean(style?.italic);
+      top += height;
+    }
+    return false;
+  }
+  /** Toggle only this thinking fold, leaving tool cards and other folds alone. */
+  function toggleContent(component: ComponentLike): void {
+    expandedOverrides.set(component, !isExpanded(component));
+    const raw = rawMessages.get(component) ?? component.lastMessage;
+    if (raw) updateContent.call(component, raw);
+  }
 
   /**
    * Feed Pi's normal renderer a view-only copy of the message. Thinking stays
@@ -208,7 +261,7 @@ export default function (pi: ExtensionAPI) {
     // Keep the untouched message. The original renderer records the view copy
     // as lastMessage, so restore the raw one below for later Ctrl+O expansion.
     rawMessages.set(this, message);
-    const expanded = currentExpanded;
+    const expanded = isExpanded(this);
     const content: ContentBlock[] = [];
 
     for (let i = 0; i < message.content.length; i++) {
@@ -257,7 +310,7 @@ export default function (pi: ExtensionAPI) {
     }
 
     originalUpdateContent.call(this, { ...message, content });
-    applyThinkingStyle(this);
+    applyThinkingStyle(this, () => toggleContent(this));
 
     // Critical: retain the raw message for invalidate(), theme changes, and
     // setExpanded(). Without this, Ctrl+O can only re-expand the tail itself.
@@ -279,7 +332,7 @@ export default function (pi: ExtensionAPI) {
   function render(this: ComponentLike, width: number): string[] {
     lastRenderWidth.set(this, width);
     const raw = rawMessages.get(this) ?? this.lastMessage;
-    if (raw && !currentExpanded && foldedWidth.get(this) !== width) {
+    if (raw && !isExpanded(this) && foldedWidth.get(this) !== width) {
       updateContent.call(this, raw);
     }
     return originalRender.call(this, width);
@@ -292,11 +345,23 @@ export default function (pi: ExtensionAPI) {
   proto.setExpanded = function (this: ComponentLike, expanded: boolean): void {
     // Pi calls this for every expandable child when Ctrl+O changes. Set the
     // shared mode first so the update below, and any later streaming message,
-    // uses the same expansion state.
+    // uses the same expansion state, and record the explicit state on this card.
     currentExpanded = expanded;
+    expandedOverrides.set(this, expanded);
 
     const raw = rawMessages.get(this) ?? this.lastMessage;
     if (raw) updateContent.call(this, raw);
+  };
+
+  // Capture the click at the transcript component before Pi's inner thinking
+  // MouseRegion can turn it into its per-run hide/show override. This is a
+  // fallback for any renderer path where the inner region was recreated.
+  proto.handleMouse = function (this: ComponentLike, event: MouseEventLike): unknown {
+    if (hitsThinking(this, event)) {
+      toggleContent(this);
+      return { handled: true };
+    }
+    return originalHandleMouse?.call(this, event);
   };
 
   pi.on("session_start", (_event, ctx) => {
@@ -316,6 +381,11 @@ export default function (pi: ExtensionAPI) {
       proto.setExpanded = originalSetExpanded;
     } else {
       delete proto.setExpanded;
+    }
+    if (hadOwnHandleMouse) {
+      proto.handleMouse = originalHandleMouse;
+    } else {
+      delete proto.handleMouse;
     }
     uiRef = undefined;
   });

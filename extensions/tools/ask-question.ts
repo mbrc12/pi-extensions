@@ -327,8 +327,11 @@ export function askViaUI(
 				return;
 			}
 			// A collapsed dialog shows neither the question nor the options, so it
-			// accepts no answer: only the toggle that brings it back.
-			if (collapsed) return;
+			// accepts no answer. Escape can still cancel it without expanding.
+			if (collapsed) {
+				if (matchesKey(data, Key.escape)) finish(true, [], false);
+				return;
+			}
 
 			if (editMode) {
 				if (matchesKey(data, Key.escape)) {

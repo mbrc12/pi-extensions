@@ -118,6 +118,13 @@ export function createOperatorViewer(load: OperatorViewerLoader, options: Operat
     const timer = intervalMs > 0 ? setInterval(() => void refresh(), intervalMs) : undefined;
     void refresh();
 
+    const toggleExpanded = () => {
+      expanded = !expanded;
+      content.invalidate();
+      scroll.invalidate();
+      tui.requestRender();
+    };
+
     return {
       render(width: number): string[] {
         const terminalHeight = Math.max(1, Math.floor((tui.terminal?.rows ?? 24) * (options.heightFraction ?? 1)));
@@ -133,7 +140,7 @@ export function createOperatorViewer(load: OperatorViewerLoader, options: Operat
         const firstLine = Math.min(contentLines.length, scroll.scrollTop + 1);
         const lastLine = Math.min(contentLines.length, scroll.scrollTop + viewportHeight);
         const position = contentLines.length ? `${firstLine}–${lastLine}/${contentLines.length}` : "0/0";
-        footer.setText(theme.fg("dim", `${position} · ↑/↓ scroll · PgUp/PgDn page · Ctrl+O expand · r refresh · p path · Esc close`));
+        footer.setText(theme.fg("dim", `${position} · ↑/↓ scroll · PgUp/PgDn page · click or Ctrl+O expand · r refresh · p path · Esc close`));
         return [...headerLines, ...contentLines.slice(scroll.scrollTop, scroll.scrollTop + viewportHeight), ...footer.render(width).slice(0, 1)].slice(0, terminalHeight);
       },
       handleInput(data: string): void {
@@ -142,9 +149,15 @@ export function createOperatorViewer(load: OperatorViewerLoader, options: Operat
         else if (matchesKey(data, Key.down)) { scroll.scrollBy(1); followEnd = scroll.isFollowingEnd; }
         else if (matchesKey(data, Key.pageUp)) { followEnd = false; scroll.scrollBy(-Math.max(1, scroll.viewportHeight - 1)); }
         else if (matchesKey(data, Key.pageDown)) { scroll.scrollBy(Math.max(1, scroll.viewportHeight - 1)); followEnd = scroll.isFollowingEnd; }
-        else if (matchesKey(data, Key.ctrl("o"))) { expanded = !expanded; content.invalidate(); scroll.invalidate(); tui.requestRender(); }
+        else if (matchesKey(data, Key.ctrl("o"))) toggleExpanded();
         else if (data === "r" || data === "R") void refresh();
         else if (data === "p" || data === "P") { showPath = !showPath; tui.requestRender(); }
+      },
+      handleMouse(event: any): unknown {
+        if (event?.type !== "click" || event.button !== "left") return undefined;
+        if (typeof event.y === "number" && typeof event.height === "number" && (event.y < 0 || event.y >= event.height)) return undefined;
+        toggleExpanded();
+        return { handled: true };
       },
       invalidate(): void { header.invalidate(); content.invalidate(); scroll.invalidate(); footer.invalidate(); },
       dispose(): void { disposed = true; generation++; if (timer) clearInterval(timer); },

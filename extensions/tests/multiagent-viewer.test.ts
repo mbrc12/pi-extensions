@@ -61,6 +61,23 @@ describe("multiagent session viewer", () => {
     component.dispose();
   });
 
+  test("toggles expanded state on a left click", async () => {
+    const long = `start ${"unbroken-content-".repeat(60)} end`;
+    const { component } = makeViewer(80, [user("question"), assistant(long)]);
+    await settle();
+    const collapsed = component.render(24).join("\n");
+    expect(collapsed).not.toContain("end");
+    const click = (y: number) => ({
+      type: "click", button: "left", x: 2, y, screenX: 2, screenY: y,
+      width: 24, height: component.render(24).length,
+    });
+    expect(component.handleMouse(click(2))).toEqual({ handled: true });
+    expect(component.render(24).join("\n")).toContain("end");
+    expect(component.handleMouse(click(2))).toEqual({ handled: true });
+    expect(component.render(24).join("\n")).not.toContain("end");
+    component.dispose();
+  });
+
   test("truncates role tags and assistant text until expanded", async () => {
     const long = "x".repeat(250);
     const { component } = makeViewer(30, [

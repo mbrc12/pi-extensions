@@ -278,7 +278,7 @@ export default function(pi: any) {
   const body = separator >= 0 ? content.slice(separator + 2) : content;
   if (!expanded) {
    const preview = body.replace(/\s+/g, " ").trim();
-   box.addChild(new Text(header + theme.fg("dim", ` (${expandHint(options, "to read the report")})`) + (preview ? `\n${theme.fg("customMessageText", preview.length > 180 ? `${preview.slice(0, 180)}…` : preview)}` : ""), 0, 0));
+   box.addChild(new Text(header + theme.fg("dim", ` (click or ${expandHint(options, "to read the report")})`) + (preview ? `\n${theme.fg("customMessageText", preview.length > 180 ? `${preview.slice(0, 180)}…` : preview)}` : ""), 0, 0));
    return box;
   }
   box.addChild(new Text(header, 0, 0));
